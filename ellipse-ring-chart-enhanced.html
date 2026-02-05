@@ -30,149 +30,17 @@
             position: relative;
             z-index: 10;
         }
-        
-        /* 底座图片容器 - 可替换为实际图片 */
-        .base-image-container {
-            position: absolute;
-            bottom: 50px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 500px;
-            height: 150px;
-            z-index: 1;
-            pointer-events: none;
-        }
-        
-        /* 如果有底座图片，取消注释使用 */
-        /*
-        .base-image-container img {
-            width: 100%;
-            height: 100%;
-            object-fit: contain;
-        }
-        */
-        
-        /* CSS绘制的发光底座效果 */
-        .glow-platform {
-            position: absolute;
-            bottom: 0;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 100%;
-            height: 100%;
-        }
-        
-        /* 外层光圈 */
-        .outer-ring {
-            position: absolute;
-            bottom: 40px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 480px;
-            height: 80px;
-            border: 1px solid rgba(0, 180, 255, 0.2);
-            border-radius: 50%;
-            box-shadow: 0 0 30px rgba(0, 180, 255, 0.15);
-        }
-        
-        /* 中层光圈 */
-        .middle-ring {
-            position: absolute;
-            bottom: 50px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 420px;
-            height: 60px;
-            border: 2px solid rgba(0, 200, 255, 0.35);
-            border-radius: 50%;
-            box-shadow: 0 0 25px rgba(0, 200, 255, 0.25),
-                        inset 0 0 20px rgba(0, 200, 255, 0.1);
-            animation: pulse 3s ease-in-out infinite;
-        }
-        
-        /* 内层光圈 */
-        .inner-ring {
-            position: absolute;
-            bottom: 60px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 360px;
-            height: 45px;
-            border: 1px solid rgba(0, 220, 255, 0.4);
-            border-radius: 50%;
-            box-shadow: 0 0 15px rgba(0, 220, 255, 0.3);
-        }
-        
-        /* 底部渐变发光 */
-        .glow-base {
-            position: absolute;
-            bottom: 30px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 450px;
-            height: 120px;
-            background: radial-gradient(ellipse at center, 
-                rgba(0, 200, 255, 0.25) 0%, 
-                rgba(0, 150, 255, 0.12) 35%, 
-                rgba(0, 100, 200, 0.05) 60%, 
-                transparent 100%);
-            border-radius: 50%;
-        }
-        
-        /* 水平光线效果 */
-        .light-line {
-            position: absolute;
-            bottom: 75px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 500px;
-            height: 2px;
-            background: linear-gradient(90deg, 
-                transparent 0%, 
-                rgba(0, 200, 255, 0.3) 20%, 
-                rgba(0, 220, 255, 0.6) 50%, 
-                rgba(0, 200, 255, 0.3) 80%, 
-                transparent 100%);
-        }
-        
-        @keyframes pulse {
-            0%, 100% {
-                opacity: 0.8;
-                box-shadow: 0 0 25px rgba(0, 200, 255, 0.25),
-                            inset 0 0 20px rgba(0, 200, 255, 0.1);
-            }
-            50% {
-                opacity: 1;
-                box-shadow: 0 0 35px rgba(0, 200, 255, 0.35),
-                            inset 0 0 25px rgba(0, 200, 255, 0.15);
-            }
-        }
     </style>
 </head>
 <body>
     <div class="chart-wrapper">
-        <!-- 底座图片区域 -->
-        <div class="base-image-container">
-            <!-- 如果有底座图片，使用下面的img标签 -->
-            <!-- <img src="your-base-image.png" alt="底座"> -->
-            
-            <!-- CSS绘制的发光底座 -->
-            <div class="glow-platform">
-                <div class="glow-base"></div>
-                <div class="outer-ring"></div>
-                <div class="middle-ring"></div>
-                <div class="inner-ring"></div>
-                <div class="light-line"></div>
-            </div>
-        </div>
-        
         <div id="chart"></div>
     </div>
 
     <script>
         /**
          * @fileoverview 椭圆形柱状环形图 - 增强版
-         * 使用ECharts自定义系列实现3D透视环形图效果
+         * 扇区与底座图重叠，选中扇区时拔高柱状高度
          * @author ECharts Demo
          */
 
@@ -188,12 +56,13 @@
              */
             const CONFIG = {
                 cx: 380,           // 中心X坐标
-                cy: 200,           // 中心Y坐标
+                cy: 240,           // 中心Y坐标（调整使扇区与底座重叠）
                 outerRx: 160,      // 外圈X半径
                 outerRy: 55,       // 外圈Y半径
                 innerRx: 100,      // 内圈X半径
                 innerRy: 35,       // 内圈Y半径
-                height: 40,        // 3D高度
+                height: 40,        // 默认3D高度
+                hoverHeight: 70,   // 悬停时的高度（拔高效果）
                 arcSegments: 60    // 弧线分段数
             };
 
@@ -208,6 +77,9 @@
                 { name: '安防', value: 15, color: '#e8b4b8' },
                 { name: '其他', value: 10, color: '#ffd740' }
             ];
+
+            /** @type {number|null} 当前选中的扇区索引 */
+            let selectedIndex = null;
 
             /**
              * 计算数据总和
@@ -268,23 +140,30 @@
             const create3DSector = (params) => {
                 const {
                     cx, cy, outerRx, outerRy, innerRx, innerRy,
-                    startAngle, endAngle, height, color
+                    startAngle, endAngle, height, color, isSelected = false
                 } = params;
 
                 const children = [];
+                
+                // 选中时顶部上移
+                const topOffset = isSelected ? -(CONFIG.hoverHeight - CONFIG.height) : 0;
+                const actualCy = cy + topOffset;
 
                 // 获取各层的弧线点
-                const outerTop = getArcPoints(cx, cy, outerRx, outerRy, startAngle, endAngle);
-                const innerTop = getArcPoints(cx, cy, innerRx, innerRy, startAngle, endAngle);
-                const outerBottom = getArcPoints(cx, cy + height, outerRx, outerRy, startAngle, endAngle);
-                const innerBottom = getArcPoints(cx, cy + height, innerRx, innerRy, startAngle, endAngle);
+                const outerTop = getArcPoints(cx, actualCy, outerRx, outerRy, startAngle, endAngle);
+                const innerTop = getArcPoints(cx, actualCy, innerRx, innerRy, startAngle, endAngle);
+                const outerBottom = getArcPoints(cx, actualCy + height, outerRx, outerRy, startAngle, endAngle);
+                const innerBottom = getArcPoints(cx, actualCy + height, innerRx, innerRy, startAngle, endAngle);
+
+                // 选中时增加亮度
+                const brightAdjust = isSelected ? 0.15 : 0;
 
                 // 1. 外侧面（主要3D效果）
                 const outerSide = [
                     ...outerTop.map(p => [p.x, p.y]),
                     ...outerBottom.reverse().map(p => [p.x, p.y])
                 ];
-                outerBottom.reverse(); // 恢复顺序
+                outerBottom.reverse();
 
                 children.push({
                     type: 'polygon',
@@ -294,9 +173,9 @@
                             type: 'linear',
                             x: 0, y: 0, x2: 0, y2: 1,
                             colorStops: [
-                                { offset: 0, color: color },
-                                { offset: 0.4, color: adjustColor(color, -0.15) },
-                                { offset: 1, color: adjustColor(color, -0.35) }
+                                { offset: 0, color: adjustColor(color, brightAdjust) },
+                                { offset: 0.4, color: adjustColor(color, -0.15 + brightAdjust) },
+                                { offset: 1, color: adjustColor(color, -0.35 + brightAdjust) }
                             ]
                         }
                     }
@@ -317,9 +196,9 @@
                             type: 'linear',
                             x: 0, y: 0, x2: 1, y2: 1,
                             colorStops: [
-                                { offset: 0, color: adjustColor(color, 0.25) },
-                                { offset: 0.5, color: color },
-                                { offset: 1, color: adjustColor(color, -0.1) }
+                                { offset: 0, color: adjustColor(color, 0.25 + brightAdjust) },
+                                { offset: 0.5, color: adjustColor(color, brightAdjust) },
+                                { offset: 1, color: adjustColor(color, -0.1 + brightAdjust) }
                             ]
                         }
                     }
@@ -336,7 +215,7 @@
                             [outerBottom[0].x, outerBottom[0].y]
                         ]
                     },
-                    style: { fill: adjustColor(color, -0.1) }
+                    style: { fill: adjustColor(color, -0.1 + brightAdjust) }
                 });
 
                 // 4. 结束边面
@@ -351,7 +230,7 @@
                             [outerBottom[lastIdx].x, outerBottom[lastIdx].y]
                         ]
                     },
-                    style: { fill: adjustColor(color, -0.15) }
+                    style: { fill: adjustColor(color, -0.15 + brightAdjust) }
                 });
 
                 // 5. 内侧面
@@ -363,19 +242,149 @@
                 children.push({
                     type: 'polygon',
                     shape: { points: innerSide },
-                    style: { fill: adjustColor(color, -0.25), opacity: 0.9 }
+                    style: { fill: adjustColor(color, -0.25 + brightAdjust), opacity: 0.9 }
                 });
 
                 return { type: 'group', children };
             };
 
             /**
+             * 创建底座发光效果图形
+             * @returns {Array} ECharts graphic元素数组
+             */
+            const createBaseGraphic = () => {
+                const { cx, cy, outerRx, outerRy, height } = CONFIG;
+                const baseY = cy + height + 10; // 底座位置（在环形图底部）
+                
+                return [
+                    // 最外层光圈
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx + 80,
+                            ry: outerRy + 25
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 180, 255, 0.15)',
+                            lineWidth: 1
+                        },
+                        z: 1
+                    },
+                    // 外层发光圈
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx + 50,
+                            ry: outerRy + 15
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 200, 255, 0.25)',
+                            lineWidth: 2,
+                            shadowColor: 'rgba(0, 200, 255, 0.4)',
+                            shadowBlur: 20
+                        },
+                        z: 2
+                    },
+                    // 中层发光圈
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx + 20,
+                            ry: outerRy + 5
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 220, 255, 0.4)',
+                            lineWidth: 2,
+                            shadowColor: 'rgba(0, 220, 255, 0.5)',
+                            shadowBlur: 15
+                        },
+                        z: 3
+                    },
+                    // 内层光圈（与环形图外圈对齐）
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx,
+                            ry: outerRy
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 240, 255, 0.35)',
+                            lineWidth: 1,
+                            shadowColor: 'rgba(0, 240, 255, 0.4)',
+                            shadowBlur: 10
+                        },
+                        z: 4
+                    },
+                    // 底部渐变发光区域
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY + 15,
+                            rx: outerRx + 60,
+                            ry: outerRy + 20
+                        },
+                        style: {
+                            fill: {
+                                type: 'radial',
+                                x: 0.5, y: 0.5, r: 0.5,
+                                colorStops: [
+                                    { offset: 0, color: 'rgba(0, 200, 255, 0.2)' },
+                                    { offset: 0.5, color: 'rgba(0, 150, 255, 0.08)' },
+                                    { offset: 1, color: 'transparent' }
+                                ]
+                            }
+                        },
+                        z: 0
+                    },
+                    // 水平光线
+                    {
+                        type: 'line',
+                        shape: {
+                            x1: cx - outerRx - 100,
+                            y1: baseY,
+                            x2: cx + outerRx + 100,
+                            y2: baseY
+                        },
+                        style: {
+                            stroke: {
+                                type: 'linear',
+                                x: 0, y: 0, x2: 1, y2: 0,
+                                colorStops: [
+                                    { offset: 0, color: 'transparent' },
+                                    { offset: 0.3, color: 'rgba(0, 200, 255, 0.3)' },
+                                    { offset: 0.5, color: 'rgba(0, 220, 255, 0.6)' },
+                                    { offset: 0.7, color: 'rgba(0, 200, 255, 0.3)' },
+                                    { offset: 1, color: 'transparent' }
+                                ]
+                            },
+                            lineWidth: 2
+                        },
+                        z: 5
+                    }
+                ];
+            };
+
+            /**
              * 生成完整的图表配置
+             * @param {number|null} hoverIndex - 悬停的扇区索引
              * @returns {Object} ECharts option
              */
-            const generateOption = () => {
+            const generateOption = (hoverIndex = null) => {
                 const total = getTotal(DATA);
-                const { cx, cy, outerRx, outerRy, innerRx, innerRy, height } = CONFIG;
+                const { cx, cy, outerRx, outerRy, innerRx, innerRy, height, hoverHeight } = CONFIG;
 
                 // 计算每个扇区的角度范围
                 let currentAngle = -Math.PI / 2;
@@ -386,19 +395,27 @@
                         startAngle: currentAngle,
                         endAngle: currentAngle + angle,
                         midAngle: currentAngle + angle / 2,
-                        index
+                        index,
+                        isSelected: index === hoverIndex
                     };
                     currentAngle += angle;
                     return sector;
                 });
 
-                // 排序：底部先绘制，顶部后绘制
-                const sortedSectors = [...sectors].sort((a, b) => 
-                    Math.sin(a.midAngle) - Math.sin(b.midAngle)
-                );
+                // 排序：底部先绘制，顶部后绘制，选中的最后绘制
+                const sortedSectors = [...sectors].sort((a, b) => {
+                    // 选中的扇区最后绘制（显示在最上层）
+                    if (a.isSelected) return 1;
+                    if (b.isSelected) return -1;
+                    return Math.sin(a.midAngle) - Math.sin(b.midAngle);
+                });
 
                 return {
                     backgroundColor: 'transparent',
+                    // 底座图形
+                    graphic: {
+                        elements: createBaseGraphic()
+                    },
                     legend: {
                         orient: 'vertical',
                         left: 30,
@@ -436,22 +453,25 @@
                             data: sortedSectors,
                             renderItem: (params, api) => {
                                 const item = sortedSectors[params.dataIndex];
+                                const currentHeight = item.isSelected ? hoverHeight : height;
                                 return create3DSector({
                                     cx, cy, outerRx, outerRy, innerRx, innerRy,
                                     startAngle: item.startAngle,
                                     endAngle: item.endAngle,
-                                    height,
-                                    color: item.color
+                                    height: currentHeight,
+                                    color: item.color,
+                                    isSelected: item.isSelected
                                 });
                             },
                             z: 10
                         },
-                        // 标签层（使用透明饼图）
+                        // 透明饼图用于交互检测
                         {
                             type: 'pie',
                             radius: ['28%', '45%'],
-                            center: ['54%', '40%'],
+                            center: ['54%', '44%'],
                             startAngle: 90,
+                            silent: false,
                             label: {
                                 show: true,
                                 position: 'outside',
@@ -471,14 +491,20 @@
                                     width: 1
                                 }
                             },
-                            itemStyle: { opacity: 0 },
-                            emphasis: { scale: false },
-                            data: DATA.map(item => ({
+                            itemStyle: { 
+                                opacity: 0,
+                                borderWidth: 0
+                            },
+                            emphasis: { 
+                                scale: false,
+                                itemStyle: { opacity: 0 }
+                            },
+                            data: DATA.map((item, index) => ({
                                 name: item.name,
                                 value: item.value,
                                 itemStyle: { color: item.color }
                             })),
-                            z: 5
+                            z: 15
                         }
                     ]
                 };
@@ -487,15 +513,43 @@
             // 初始化图表
             myChart.setOption(generateOption());
 
-            // 响应式处理
-            window.addEventListener('resize', () => myChart.resize());
-
-            // 添加交互高亮效果
+            // 鼠标悬停事件 - 拔高选中扇区
             myChart.on('mouseover', (params) => {
                 if (params.seriesType === 'pie') {
-                    // 可以在这里添加高亮效果
+                    const dataIndex = params.dataIndex;
+                    if (selectedIndex !== dataIndex) {
+                        selectedIndex = dataIndex;
+                        myChart.setOption(generateOption(dataIndex), { 
+                            replaceMerge: ['series']
+                        });
+                    }
                 }
             });
+
+            // 鼠标移出事件 - 恢复原始高度
+            myChart.on('mouseout', (params) => {
+                if (params.seriesType === 'pie') {
+                    selectedIndex = null;
+                    myChart.setOption(generateOption(null), { 
+                        replaceMerge: ['series']
+                    });
+                }
+            });
+
+            // 点击图例也触发高亮
+            myChart.on('legendselectchanged', (params) => {
+                // 保持所有图例选中状态
+                const selected = {};
+                DATA.forEach(item => {
+                    selected[item.name] = true;
+                });
+                myChart.setOption({
+                    legend: { selected }
+                });
+            });
+
+            // 响应式处理
+            window.addEventListener('resize', () => myChart.resize());
 
         })();
     </script>
