@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>椭圆形柱状环形图 - 增强版</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: linear-gradient(180deg, #041527 0%, #0a2a4a 50%, #041527 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Microsoft YaHei', sans-serif;
+        }
+        .chart-wrapper {
+            position: relative;
+            width: 700px;
+            height: 550px;
+        }
+        #chart {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div class="chart-wrapper">
+        <div id="chart"></div>
+    </div>
+
+    <script>
+        /**
+         * @fileoverview 椭圆形柱状环形图 - 增强版
+         * 扇区与底座图重叠，选中扇区时拔高柱状高度
+         * @author ECharts Demo
+         */
+
+        (function() {
+            'use strict';
+
+            const chartDom = document.getElementById('chart');
+            const myChart = echarts.init(chartDom);
+
+            /**
+             * 图表配置常量
+             * @const
+             */
+            const CONFIG = {
+                cx: 380,           // 中心X坐标
+                cy: 240,           // 中心Y坐标（调整使扇区与底座重叠）
+                outerRx: 160,      // 外圈X半径
+                outerRy: 55,       // 外圈Y半径
+                innerRx: 100,      // 内圈X半径
+                innerRy: 35,       // 内圈Y半径
+                height: 40,        // 默认3D高度
+                hoverHeight: 70,   // 悬停时的高度（拔高效果）
+                arcSegments: 60    // 弧线分段数
+            };
+
+            /**
+             * 图表数据
+             * @type {Array<{name: string, value: number, color: string}>}
+             */
+            const DATA = [
+                { name: '物流配送', value: 35, color: '#00b4ff' },
+                { name: '巡检', value: 25, color: '#00c853' },
+                { name: '应急', value: 15, color: '#ff5252' },
+                { name: '安防', value: 15, color: '#e8b4b8' },
+                { name: '其他', value: 10, color: '#ffd740' }
+            ];
+
+            /** @type {number|null} 当前选中的扇区索引 */
+            let selectedIndex = null;
+
+            /**
+             * 计算数据总和
+             * @param {Array} data - 数据数组
+             * @returns {number} 总和
+             */
+            const getTotal = (data) => data.reduce((sum, item) => sum + item.value, 0);
+
+            /**
+             * 生成椭圆上的点坐标
+             * @param {number} cx - 中心X
+             * @param {number} cy - 中心Y
+             * @param {number} rx - X半径
+             * @param {number} ry - Y半径
+             * @param {number} angle - 角度（弧度）
+             * @returns {{x: number, y: number}}
+             */
+            const getEllipsePoint = (cx, cy, rx, ry, angle) => ({
+                x: cx + rx * Math.cos(angle),
+                y: cy + ry * Math.sin(angle)
+            });
+
+            /**
+             * 生成椭圆弧路径点
+             * @param {number} cx - 中心X
+             * @param {number} cy - 中心Y
+             * @param {number} rx - X半径
+             * @param {number} ry - Y半径
+             * @param {number} startAngle - 起始角度
+             * @param {number} endAngle - 结束角度
+             * @param {number} segments - 分段数
+             * @returns {Array<{x: number, y: number}>}
+             */
+            const getArcPoints = (cx, cy, rx, ry, startAngle, endAngle, segments = CONFIG.arcSegments) => {
+                const points = [];
+                const step = (endAngle - startAngle) / segments;
+                for (let i = 0; i <= segments; i++) {
+                    points.push(getEllipsePoint(cx, cy, rx, ry, startAngle + i * step));
+                }
+                return points;
+            };
+
+            /**
+             * 调整颜色亮度
+             * @param {string} color - 原始颜色
+             * @param {number} amount - 调整量
+             * @returns {string} 调整后的颜色
+             */
+            const adjustColor = (color, amount) => {
+                return echarts.color.lift(color, amount);
+            };
+
+            /**
+             * 创建3D扇区图形
+             * @param {Object} params - 扇区参数
+             * @returns {Object} ECharts graphic配置
+             */
+            const create3DSector = (params) => {
+                const {
+                    cx, cy, outerRx, outerRy, innerRx, innerRy,
+                    startAngle, endAngle, height, color, isSelected = false
+                } = params;
+
+                const children = [];
+                
+                // 选中时顶部上移
+                const topOffset = isSelected ? -(CONFIG.hoverHeight - CONFIG.height) : 0;
+                const actualCy = cy + topOffset;
+
+                // 获取各层的弧线点
+                const outerTop = getArcPoints(cx, actualCy, outerRx, outerRy, startAngle, endAngle);
+                const innerTop = getArcPoints(cx, actualCy, innerRx, innerRy, startAngle, endAngle);
+                const outerBottom = getArcPoints(cx, actualCy + height, outerRx, outerRy, startAngle, endAngle);
+                const innerBottom = getArcPoints(cx, actualCy + height, innerRx, innerRy, startAngle, endAngle);
+
+                // 选中时增加亮度
+                const brightAdjust = isSelected ? 0.15 : 0;
+
+                // 1. 外侧面（主要3D效果）
+                const outerSide = [
+                    ...outerTop.map(p => [p.x, p.y]),
+                    ...outerBottom.reverse().map(p => [p.x, p.y])
+                ];
+                outerBottom.reverse();
+
+                children.push({
+                    type: 'polygon',
+                    shape: { points: outerSide },
+                    style: {
+                        fill: {
+                            type: 'linear',
+                            x: 0, y: 0, x2: 0, y2: 1,
+                            colorStops: [
+                                { offset: 0, color: adjustColor(color, brightAdjust) },
+                                { offset: 0.4, color: adjustColor(color, -0.15 + brightAdjust) },
+                                { offset: 1, color: adjustColor(color, -0.35 + brightAdjust) }
+                            ]
+                        }
+                    }
+                });
+
+                // 2. 顶面
+                const topFace = [
+                    ...outerTop.map(p => [p.x, p.y]),
+                    ...innerTop.reverse().map(p => [p.x, p.y])
+                ];
+                innerTop.reverse();
+
+                children.push({
+                    type: 'polygon',
+                    shape: { points: topFace },
+                    style: {
+                        fill: {
+                            type: 'linear',
+                            x: 0, y: 0, x2: 1, y2: 1,
+                            colorStops: [
+                                { offset: 0, color: adjustColor(color, 0.25 + brightAdjust) },
+                                { offset: 0.5, color: adjustColor(color, brightAdjust) },
+                                { offset: 1, color: adjustColor(color, -0.1 + brightAdjust) }
+                            ]
+                        }
+                    }
+                });
+
+                // 3. 起始边面
+                children.push({
+                    type: 'polygon',
+                    shape: {
+                        points: [
+                            [outerTop[0].x, outerTop[0].y],
+                            [innerTop[0].x, innerTop[0].y],
+                            [innerBottom[0].x, innerBottom[0].y],
+                            [outerBottom[0].x, outerBottom[0].y]
+                        ]
+                    },
+                    style: { fill: adjustColor(color, -0.1 + brightAdjust) }
+                });
+
+                // 4. 结束边面
+                const lastIdx = outerTop.length - 1;
+                children.push({
+                    type: 'polygon',
+                    shape: {
+                        points: [
+                            [outerTop[lastIdx].x, outerTop[lastIdx].y],
+                            [innerTop[lastIdx].x, innerTop[lastIdx].y],
+                            [innerBottom[lastIdx].x, innerBottom[lastIdx].y],
+                            [outerBottom[lastIdx].x, outerBottom[lastIdx].y]
+                        ]
+                    },
+                    style: { fill: adjustColor(color, -0.15 + brightAdjust) }
+                });
+
+                // 5. 内侧面
+                const innerSide = [
+                    ...innerTop.map(p => [p.x, p.y]),
+                    ...innerBottom.reverse().map(p => [p.x, p.y])
+                ];
+
+                children.push({
+                    type: 'polygon',
+                    shape: { points: innerSide },
+                    style: { fill: adjustColor(color, -0.25 + brightAdjust), opacity: 0.9 }
+                });
+
+                return { type: 'group', children };
+            };
+
+            /**
+             * 创建底座发光效果图形
+             * @returns {Array} ECharts graphic元素数组
+             */
+            const createBaseGraphic = () => {
+                const { cx, cy, outerRx, outerRy, height } = CONFIG;
+                const baseY = cy + height + 10; // 底座位置（在环形图底部）
+                
+                return [
+                    // 最外层光圈
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx + 80,
+                            ry: outerRy + 25
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 180, 255, 0.15)',
+                            lineWidth: 1
+                        },
+                        z: 1
+                    },
+                    // 外层发光圈
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx + 50,
+                            ry: outerRy + 15
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 200, 255, 0.25)',
+                            lineWidth: 2,
+                            shadowColor: 'rgba(0, 200, 255, 0.4)',
+                            shadowBlur: 20
+                        },
+                        z: 2
+                    },
+                    // 中层发光圈
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx + 20,
+                            ry: outerRy + 5
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 220, 255, 0.4)',
+                            lineWidth: 2,
+                            shadowColor: 'rgba(0, 220, 255, 0.5)',
+                            shadowBlur: 15
+                        },
+                        z: 3
+                    },
+                    // 内层光圈（与环形图外圈对齐）
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY,
+                            rx: outerRx,
+                            ry: outerRy
+                        },
+                        style: {
+                            fill: 'none',
+                            stroke: 'rgba(0, 240, 255, 0.35)',
+                            lineWidth: 1,
+                            shadowColor: 'rgba(0, 240, 255, 0.4)',
+                            shadowBlur: 10
+                        },
+                        z: 4
+                    },
+                    // 底部渐变发光区域
+                    {
+                        type: 'ellipse',
+                        shape: {
+                            cx: cx,
+                            cy: baseY + 15,
+                            rx: outerRx + 60,
+                            ry: outerRy + 20
+                        },
+                        style: {
+                            fill: {
+                                type: 'radial',
+                                x: 0.5, y: 0.5, r: 0.5,
+                                colorStops: [
+                                    { offset: 0, color: 'rgba(0, 200, 255, 0.2)' },
+                                    { offset: 0.5, color: 'rgba(0, 150, 255, 0.08)' },
+                                    { offset: 1, color: 'transparent' }
+                                ]
+                            }
+                        },
+                        z: 0
+                    },
+                    // 水平光线
+                    {
+                        type: 'line',
+                        shape: {
+                            x1: cx - outerRx - 100,
+                            y1: baseY,
+                            x2: cx + outerRx + 100,
+                            y2: baseY
+                        },
+                        style: {
+                            stroke: {
+                                type: 'linear',
+                                x: 0, y: 0, x2: 1, y2: 0,
+                                colorStops: [
+                                    { offset: 0, color: 'transparent' },
+                                    { offset: 0.3, color: 'rgba(0, 200, 255, 0.3)' },
+                                    { offset: 0.5, color: 'rgba(0, 220, 255, 0.6)' },
+                                    { offset: 0.7, color: 'rgba(0, 200, 255, 0.3)' },
+                                    { offset: 1, color: 'transparent' }
+                                ]
+                            },
+                            lineWidth: 2
+                        },
+                        z: 5
+                    }
+                ];
+            };
+
+            /**
+             * 生成完整的图表配置
+             * @param {number|null} hoverIndex - 悬停的扇区索引
+             * @returns {Object} ECharts option
+             */
+            const generateOption = (hoverIndex = null) => {
+                const total = getTotal(DATA);
+                const { cx, cy, outerRx, outerRy, innerRx, innerRy, height, hoverHeight } = CONFIG;
+
+                // 计算每个扇区的角度范围
+                let currentAngle = -Math.PI / 2;
+                const sectors = DATA.map((item, index) => {
+                    const angle = (item.value / total) * Math.PI * 2;
+                    const sector = {
+                        ...item,
+                        startAngle: currentAngle,
+                        endAngle: currentAngle + angle,
+                        midAngle: currentAngle + angle / 2,
+                        index,
+                        isSelected: index === hoverIndex
+                    };
+                    currentAngle += angle;
+                    return sector;
+                });
+
+                // 排序：底部先绘制，顶部后绘制，选中的最后绘制
+                const sortedSectors = [...sectors].sort((a, b) => {
+                    // 选中的扇区最后绘制（显示在最上层）
+                    if (a.isSelected) return 1;
+                    if (b.isSelected) return -1;
+                    return Math.sin(a.midAngle) - Math.sin(b.midAngle);
+                });
+
+                return {
+                    backgroundColor: 'transparent',
+                    // 底座图形
+                    graphic: {
+                        elements: createBaseGraphic()
+                    },
+                    legend: {
+                        orient: 'vertical',
+                        left: 30,
+                        top: 'center',
+                        itemWidth: 14,
+                        itemHeight: 14,
+                        itemGap: 18,
+                        icon: 'circle',
+                        textStyle: {
+                            color: '#ffffff',
+                            fontSize: 14,
+                            fontWeight: 400
+                        },
+                        data: DATA.map(item => ({
+                            name: item.name,
+                            itemStyle: { color: item.color }
+                        }))
+                    },
+                    tooltip: {
+                        trigger: 'item',
+                        backgroundColor: 'rgba(0, 20, 40, 0.85)',
+                        borderColor: 'rgba(0, 180, 255, 0.5)',
+                        borderWidth: 1,
+                        textStyle: { color: '#fff' },
+                        formatter: (params) => {
+                            const percent = ((params.value / total) * 100).toFixed(1);
+                            return `<strong>${params.name}</strong><br/>数量: ${params.value}<br/>占比: ${percent}%`;
+                        }
+                    },
+                    series: [
+                        // 3D环形图主体
+                        {
+                            type: 'custom',
+                            coordinateSystem: 'none',
+                            data: sortedSectors,
+                            renderItem: (params, api) => {
+                                const item = sortedSectors[params.dataIndex];
+                                const currentHeight = item.isSelected ? hoverHeight : height;
+                                return create3DSector({
+                                    cx, cy, outerRx, outerRy, innerRx, innerRy,
+                                    startAngle: item.startAngle,
+                                    endAngle: item.endAngle,
+                                    height: currentHeight,
+                                    color: item.color,
+                                    isSelected: item.isSelected
+                                });
+                            },
+                            z: 10
+                        },
+                        // 透明饼图用于交互检测
+                        {
+                            type: 'pie',
+                            radius: ['28%', '45%'],
+                            center: ['54%', '44%'],
+                            startAngle: 90,
+                            silent: false,
+                            label: {
+                                show: true,
+                                position: 'outside',
+                                formatter: '{b}:{c}({d}%)',
+                                color: '#ffffff',
+                                fontSize: 13,
+                                fontWeight: 500,
+                                textShadowColor: 'rgba(0, 0, 0, 0.5)',
+                                textShadowBlur: 4
+                            },
+                            labelLine: {
+                                show: true,
+                                length: 20,
+                                length2: 35,
+                                lineStyle: {
+                                    color: 'rgba(255, 255, 255, 0.4)',
+                                    width: 1
+                                }
+                            },
+                            itemStyle: { 
+                                opacity: 0,
+                                borderWidth: 0
+                            },
+                            emphasis: { 
+                                scale: false,
+                                itemStyle: { opacity: 0 }
+                            },
+                            data: DATA.map((item, index) => ({
+                                name: item.name,
+                                value: item.value,
+                                itemStyle: { color: item.color }
+                            })),
+                            z: 15
+                        }
+                    ]
+                };
+            };
+
+            // 初始化图表
+            myChart.setOption(generateOption());
+
+            // 鼠标悬停事件 - 拔高选中扇区
+            myChart.on('mouseover', (params) => {
+                if (params.seriesType === 'pie') {
+                    const dataIndex = params.dataIndex;
+                    if (selectedIndex !== dataIndex) {
+                        selectedIndex = dataIndex;
+                        myChart.setOption(generateOption(dataIndex), { 
+                            replaceMerge: ['series']
+                        });
+                    }
+                }
+            });
+
+            // 鼠标移出事件 - 恢复原始高度
+            myChart.on('mouseout', (params) => {
+                if (params.seriesType === 'pie') {
+                    selectedIndex = null;
+                    myChart.setOption(generateOption(null), { 
+                        replaceMerge: ['series']
+                    });
+                }
+            });
+
+            // 点击图例也触发高亮
+            myChart.on('legendselectchanged', (params) => {
+                // 保持所有图例选中状态
+                const selected = {};
+                DATA.forEach(item => {
+                    selected[item.name] = true;
+                });
+                myChart.setOption({
+                    legend: { selected }
+                });
+            });
+
+            // 响应式处理
+            window.addEventListener('resize', () => myChart.resize());
+
+        })();
+    </script>
+</body>
+</html>
